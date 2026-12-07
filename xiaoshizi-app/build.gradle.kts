@@ -57,6 +57,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             if (shrinkDebug.get()) {
+                isDebuggable = false
                 isMinifyEnabled = true
                 isShrinkResources = true
                 proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))

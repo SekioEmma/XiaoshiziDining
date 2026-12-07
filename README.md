@@ -8,7 +8,7 @@
 
 ## Android 手机联调
 
-电脑需安装 JDK 21、Android SDK 36 和 Platform-Tools。先启动后端，再用 USB 连接 Android 12 或更新版本的手机，在手机上开启 USB 调试并允许这台电脑。
+电脑需安装 JDK 21、Android SDK 36 和 Platform-Tools。通过 ANDROID_HOME 指定 SDK，或将 sdk.dir 写入 xiaoshizi-app/local.properties。先启动后端，再用 USB 连接 Android 12 或更新版本的手机，在手机上开启 USB 调试并允许这台电脑。
 
 ```powershell
 # 终端一，从仓库根目录启动后端
