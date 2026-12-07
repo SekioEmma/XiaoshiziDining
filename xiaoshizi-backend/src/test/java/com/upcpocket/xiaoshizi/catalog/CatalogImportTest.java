@@ -1,4 +1,6 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.catalog;
+
+import com.upcpocket.xiaoshizi.XiaoshiziApplication;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -15,7 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-@SpringBootTest(properties = {
+@SpringBootTest(classes = XiaoshiziApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:xsz-import-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",
         "xiaoshizi.cas.enabled=false",
         "xiaoshizi.demo-catalog=false"
@@ -24,7 +26,6 @@ class CatalogImportTest {
     private static final Path EXAMPLE = Path.of("catalog-import/synthetic-example");
 
     @Autowired CatalogImport importer;
-    @Autowired FoodService food;
     @Autowired JdbcTemplate db;
     @TempDir Path temp;
 
@@ -32,16 +33,13 @@ class CatalogImportTest {
     void previewsWithoutWritesThenUpsertsAndRejectsConflictingBatches() throws Exception {
         var sample = CatalogCsv.read(EXAMPLE);
         assertThat(importer.preview(sample).changes()).hasSize(8);
-        assertThat(food.catalog().stalls()).isEmpty();
+        assertThat(count("xsz_stalls")).isZero();
         assertThat(importer.apply(sample).errors()).isEmpty();
         assertThat(importer.apply(sample).unchanged()).isEqualTo(8);
 
         String target = "real_example_stall_a";
-        var before = food.stalls(null, "real_example_a", 1, 1, "hcy-1-01", null, 20).items();
-        assertThat(before).singleElement().satisfies(s -> {
-            assertThat(s.id()).isEqualTo(target);
-            assertThat(s.customName()).isEqualTo("合成样例, 粥铺");
-        });
+        assertThat(stallName(target)).isEqualTo("合成样例, 粥铺");
+        assertThat(count("xsz_stalls")).isEqualTo(3);
         Files.writeString(temp.resolve("canteens.csv"), "canteen_id,campus,name,short_code,sort_order,aliases\n");
         Files.writeString(temp.resolve("floors.csv"), """
                 floor_id,canteen_id,floor_number,name
@@ -55,8 +53,8 @@ class CatalogImportTest {
         var report = importer.apply(CatalogCsv.read(temp));
         assertThat(report.errors()).anyMatch(s -> s.contains("缺少 3 层"))
                 .anyMatch(s -> s.contains("楼层不存在或不属于该食堂"));
-        assertThat(food.catalog().stalls()).contains(before.getFirst());
-        assertThat(food.catalog().canteens().getFirst().floorCount()).isEqualTo(2);
+        assertThat(stallName(target)).isEqualTo("合成样例, 粥铺");
+        assertThat(syntheticCanteen("floor_count", Integer.class)).isEqualTo(2);
 
         // Force a JDBC failure after a valid canteen rename and floor insert would have happened.
         // The whole transaction (including those earlier statements) must roll back.
@@ -76,13 +74,25 @@ class CatalogImportTest {
                     """);
             assertThatThrownBy(() -> importer.apply(CatalogCsv.read(temp)))
                     .isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(food.catalog().canteens().getFirst().name()).isEqualTo("合成样例甲食堂");
-            assertThat(food.catalog().canteens().getFirst().floorCount()).isEqualTo(2);
-            assertThat(food.catalog().stalls()).contains(before.getFirst());
+            assertThat(syntheticCanteen("name", String.class)).isEqualTo("合成样例甲食堂");
+            assertThat(syntheticCanteen("floor_count", Integer.class)).isEqualTo(2);
+            assertThat(stallName(target)).isEqualTo("合成样例, 粥铺");
             assertThat(db.queryForObject("SELECT COUNT(*) FROM xsz_canteen_floors", Integer.class)).isEqualTo(3);
         } finally {
             db.execute("ALTER TABLE xsz_stalls DROP CONSTRAINT test_fail_import");
         }
+    }
+
+    private int count(String table) {
+        return db.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+    }
+
+    private String stallName(String id) {
+        return db.queryForObject("SELECT custom_name FROM xsz_stalls WHERE id = ?", String.class, id);
+    }
+
+    private <T> T syntheticCanteen(String column, Class<T> type) {
+        return db.queryForObject("SELECT " + column + " FROM xsz_canteens WHERE id = 'real_example_a'", type);
     }
 
     @Test

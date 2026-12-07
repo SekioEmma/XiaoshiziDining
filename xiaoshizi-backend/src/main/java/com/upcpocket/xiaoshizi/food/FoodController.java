@@ -1,5 +1,8 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.food;
 
+import com.upcpocket.xiaoshizi.api.ApiResponse;
+import com.upcpocket.xiaoshizi.api.RequestRateLimiter;
+import com.upcpocket.xiaoshizi.identity.DiningIdentity;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -18,19 +21,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/xiaoshizi/v1/food")
 final class FoodController {
-    private final FoodService food;
-    private final AuthService auth;
-    private final AuthRateLimiter rateLimiter;
+    private final FoodCatalog catalog;
+    private final ReviewService reviews;
+    private final DiningIdentity identity;
+    private final RequestRateLimiter rateLimiter;
 
-    FoodController(FoodService food, AuthService auth, AuthRateLimiter rateLimiter) {
-        this.food = food;
-        this.auth = auth;
+    FoodController(FoodCatalog catalog, ReviewService reviews, DiningIdentity identity, RequestRateLimiter rateLimiter) {
+        this.catalog = catalog;
+        this.reviews = reviews;
+        this.identity = identity;
         this.rateLimiter = rateLimiter;
     }
 
     @GetMapping("/catalog")
     Map<String, Object> catalog() {
-        return ApiResponse.ok(food.catalog());
+        return ApiResponse.ok(catalog.catalog());
     }
 
     @GetMapping("/stalls")
@@ -41,7 +46,7 @@ final class FoodController {
                                @RequestParam(required = false) String q,
                                @RequestParam(required = false) String cursor,
                                @RequestParam(defaultValue = "20") int limit) {
-        return ApiResponse.ok(food.stalls(campus, canteenId, floor, windowNumber, q, cursor, limit));
+        return ApiResponse.ok(catalog.stalls(campus, canteenId, floor, windowNumber, q, cursor, limit));
     }
 
     @GetMapping("/stalls/{stallId}/reviews")
@@ -50,35 +55,35 @@ final class FoodController {
                                 @RequestParam(required = false) String cursor,
                                 @RequestParam(defaultValue = "20") int limit,
                                 @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        var viewer = auth.optional(authorization);
-        return ApiResponse.ok(food.reviews(stallId, sort, cursor, limit, viewer == null ? "" : viewer.userId()));
+        var viewer = identity.optionalActor(authorization);
+        return ApiResponse.ok(reviews.reviews(stallId, sort, cursor, limit, viewer == null ? "" : viewer.userId()));
     }
 
     @ResponseStatus(HttpStatus.CREATED)
     @PostMapping("/stalls/{stallId}/reviews")
-    Map<String, Object> submit(@PathVariable String stallId, @RequestBody FoodService.ReviewInput input,
+    Map<String, Object> submit(@PathVariable String stallId, @RequestBody ReviewService.ReviewInput input,
                                @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        var author = auth.require(authorization);
+        var author = identity.requireActor(authorization);
         rateLimiter.requirePermit(author.userId(), "submit-review", 10);
-        return ApiResponse.ok(food.submit(stallId, input, author));
+        return ApiResponse.ok(reviews.submit(stallId, input, author));
     }
 
     @PutMapping("/reviews/{reviewId}/like")
     Map<String, Object> like(@PathVariable String reviewId,
                              @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        return ApiResponse.ok(food.like(reviewId, auth.require(authorization).userId(), true));
+        return ApiResponse.ok(reviews.like(reviewId, identity.requireActor(authorization).userId(), true));
     }
 
     @DeleteMapping("/reviews/{reviewId}/like")
     Map<String, Object> unlike(@PathVariable String reviewId,
                                @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        return ApiResponse.ok(food.like(reviewId, auth.require(authorization).userId(), false));
+        return ApiResponse.ok(reviews.like(reviewId, identity.requireActor(authorization).userId(), false));
     }
 
     @DeleteMapping("/reviews/{reviewId}")
     Map<String, Object> delete(@PathVariable String reviewId,
                                @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        food.delete(reviewId, auth.require(authorization).userId());
+        reviews.delete(reviewId, identity.requireActor(authorization).userId());
         return ApiResponse.ok(Map.of("deleted", true));
     }
 }

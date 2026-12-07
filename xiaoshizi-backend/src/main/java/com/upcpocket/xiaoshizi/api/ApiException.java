@@ -1,4 +1,4 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.api;
 
 import org.springframework.http.HttpStatus;
 
@@ -20,15 +20,15 @@ public final class ApiException extends RuntimeException {
         return code;
     }
 
-    static ApiException invalid(String message) {
+    public static ApiException invalid(String message) {
         return new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", message);
     }
 
-    static ApiException unauthorized() {
+    public static ApiException unauthorized() {
         return new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "请重新登录");
     }
 
-    static ApiException missing(String message) {
+    public static ApiException missing(String message) {
         return new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message);
     }
 }

@@ -2,6 +2,8 @@
 
 本项目由独立安卓客户端 `xiaoshizi-app` 和独立后端 `xiaoshizi-backend` 组成。客户端复用小石子的点评界面、社区账号界面和领域模型，拥有独立的应用 ID，并直接访问食堂 API。`backend/` 是 UPC Pocket 的校园账号托管工程，由它自己的进程、数据库和密钥管理。
 
+[后端模块边界与 UPC Pocket 接入预留](docs/architecture.md)
+
 ## 开发计划
 
 1. **窗口点评闭环**。按校区、餐厅、楼层浏览窗口。匿名可浏览目录和评价，登录可提交 1–5 星、文字、推荐菜名和标签。每人每窗口一条评价，可删除本人评价后重新评分。服务端计算样本量和平均分，点赞按用户记录。社区注册、登录和学校账号登录最终都签发同一种食堂业务会话。
@@ -80,7 +82,7 @@ PowerShell 对应构建命令为 `.\xiaoshizi-backend\gradlew.bat -p xiaoshizi-b
 
 ## 接口一览
 
-此前的[小石子后端指引](https://github.com/Infinitemoonx/UPCPocketx/blob/e0c4a35684f035be829832ef14d65882a56e05f8/docs/design/xiaoshizi-backend-guide.md)是设计参考。此处描述独立 App 使用的窗口点评契约。路径统一以 `/api/xiaoshizi/v1` 开头，成功返回 `{ "ok": true, "data": ... }`，失败提供 `error.code` 和 `error.message`。请求鉴权使用 `Authorization: Bearer <accessToken>`。
+此前的[小石子后端指引](https://github.com/Infinitemoonx/UPCPocketx/blob/e0c4a35684f035be829832ef14d65882a56e05f8/docs/design/xiaoshizi-backend-guide.md)是设计参考。此处描述独立 App 使用的窗口点评契约。路径统一以 `/api/xiaoshizi/v1` 开头，成功返回 `{ "ok": true, "data": ... }`，失败提供 `error.code` 和 `error.message`。请求鉴权使用 `Authorization: Bearer <accessToken>`。服务端为每个请求生成 `X-Request-Id`，JSON 响应的 `requestId` 与它一致。
 
 | 接口 | 用途 |
 | --- | --- |
