@@ -24,6 +24,8 @@ adb -s <手机序列号> reverse tcp:8081 tcp:8081
 
 安装 `xiaoshizi-app/build/outputs/apk/debug/XiaoshiziDining-debug.apk`。电脑后端保持运行即可用社区账号注册和评分。USB 断开后重新连接时，检查端口转发。Android 模拟器通常可直接使用默认地址 `http://10.0.2.2:8081`。
 
+[后勤 CSV 模板、dry-run 与导入命令](xiaoshizi-backend/README.md#后勤目录导入)
+
 [后端设计、接口与 CAS 配置](xiaoshizi-backend/README.md)
 
 ## 源码来源

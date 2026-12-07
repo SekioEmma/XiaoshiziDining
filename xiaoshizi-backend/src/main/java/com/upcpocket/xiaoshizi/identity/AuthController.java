@@ -1,5 +1,7 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.identity;
 
+import com.upcpocket.xiaoshizi.api.ApiResponse;
+import com.upcpocket.xiaoshizi.api.RequestRateLimiter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
@@ -17,9 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/xiaoshizi/v1")
 final class AuthController {
     private final AuthService auth;
-    private final AuthRateLimiter rateLimiter;
+    private final RequestRateLimiter rateLimiter;
 
-    AuthController(AuthService auth, AuthRateLimiter rateLimiter) {
+    AuthController(AuthService auth, RequestRateLimiter rateLimiter) {
         this.auth = auth;
         this.rateLimiter = rateLimiter;
     }

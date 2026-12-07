@@ -1,0 +1,4 @@
+stall_id,canteen_id,floor_id,window_number,name
+real_example_stall_a,real_example_a,real_example_a_floor_a,1,"合成样例, 粥铺"
+real_example_stall_b,real_example_a,real_example_a_floor_b,1,合成样例饺子
+real_example_stall_c,real_example_b,real_example_b_floor_a,3,合成样例面条

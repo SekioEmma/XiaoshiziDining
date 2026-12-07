@@ -1,5 +1,4 @@
-package com.upcpocket.xiaoshizi;
-
+package com.upcpocket.xiaoshizi.api;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -7,13 +6,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 @Component
-final class AuthRateLimiter {
+public final class RequestRateLimiter {
     private static final long WINDOW_MILLIS = Duration.ofMinutes(1).toMillis();
     private static final int MAX_KEYS = 10_000;
     private final Map<Key, Quota> quotas = new HashMap<>();
     private long currentWindow;
 
-    synchronized void requirePermit(String identity, String action, int limit) {
+    public synchronized void requirePermit(String identity, String action, int limit) {
         long window = System.currentTimeMillis() / WINDOW_MILLIS;
         if (window != currentWindow) {
             currentWindow = window;

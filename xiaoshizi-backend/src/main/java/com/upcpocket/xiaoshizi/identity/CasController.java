@@ -1,8 +1,9 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.identity;
 
+import com.upcpocket.xiaoshizi.api.ApiException;
+import com.upcpocket.xiaoshizi.api.ApiResponse;
+import com.upcpocket.xiaoshizi.api.RequestRateLimiter;
 import jakarta.servlet.http.HttpServletRequest;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -17,12 +18,8 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.regex.Pattern;
-
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import javax.net.ssl.HttpsURLConnection;
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -35,25 +32,21 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
-import org.xml.sax.helpers.DefaultHandler;
 
 @RestController
 @RequestMapping("/api/xiaoshizi/v1/auth/cas")
 public class CasController {
-    private static final String CAS_NAMESPACE = "http://www.yale.edu/tp/cas";
     private static final Pattern NONCE = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Pattern VERIFIER = Pattern.compile("[A-Za-z0-9._~-]{43,128}");
     private static final Pattern SERVICE_TICKET = Pattern.compile("ST-[!-~]{1,253}");
     private static final Duration FLOW_TTL = Duration.ofMinutes(5);
     private static final int MAX_PENDING_FLOWS = 1024;
-    private static final int MAX_ASSERTION_BYTES = 16 * 1024;
-    private static final int VALIDATION_TIMEOUT_MS = 5000;
     private static final Base64.Encoder BASE64_URL = Base64.getUrlEncoder().withoutPadding();
 
-    private final AuthService auth;
-    private final AuthRateLimiter rateLimiter;
+    private final SchoolSessionIssuer sessions;
+    private final CasTicketValidator tickets;
+    private final RequestRateLimiter rateLimiter;
     private final boolean enabled;
     private final URI loginUri;
     private final URI validatorUri;
@@ -63,14 +56,16 @@ public class CasController {
     private final Map<String, Flow> flows = new HashMap<>();
 
     public CasController(
-            AuthService auth,
-            AuthRateLimiter rateLimiter,
+            SchoolSessionIssuer sessions,
+            CasTicketValidator tickets,
+            RequestRateLimiter rateLimiter,
             @Value("${xiaoshizi.cas.enabled:false}") boolean enabled,
             @Value("${xiaoshizi.cas.login-url:}") String loginUrl,
             @Value("${xiaoshizi.cas.validator-url:}") String validatorUrl,
             @Value("${xiaoshizi.cas.service-url:}") String serviceUrl,
             @Value("${xiaoshizi.cas.subject-key-base64:}") String keyBase64) {
-        this.auth = auth;
+        this.sessions = sessions;
+        this.tickets = tickets;
         this.rateLimiter = rateLimiter;
         this.enabled = enabled;
         this.loginUri = enabled ? requireHttpsEndpoint(loginUrl, "login-url") : null;
@@ -122,7 +117,7 @@ public class CasController {
 
         String subjectRef;
         try {
-            subjectRef = pseudonymize(validatedSubject(serviceFor(state), ticket));
+            subjectRef = pseudonymize(tickets.validatedSubject(validatorUri, serviceFor(state), ticket));
         } catch (IOException | GeneralSecurityException | ParserConfigurationException | SAXException exception) {
             synchronized (flows) {
                 flow.failed = true;
@@ -166,81 +161,7 @@ public class CasController {
             subjectRef = flow.subjectRef;
             flows.remove(input.flowId());
         }
-        return ApiResponse.ok(Map.of("status", "COMPLETE", "session", auth.loginStudent(subjectRef)));
-    }
-
-    private String validatedSubject(String service, String ticket)
-            throws IOException, ParserConfigurationException, SAXException {
-        var validation = URI.create(validatorUri.toASCIIString() + "?service=" + encode(service) + "&ticket=" + encode(ticket));
-        var connection = (HttpsURLConnection) validation.toURL().openConnection();
-        connection.setInstanceFollowRedirects(false);
-        connection.setUseCaches(false);
-        connection.setConnectTimeout(VALIDATION_TIMEOUT_MS);
-        connection.setReadTimeout(VALIDATION_TIMEOUT_MS);
-        connection.setRequestProperty("Accept", "application/xml");
-        try {
-            if (connection.getResponseCode() != HttpStatus.OK.value()) {
-                throw new IOException("CAS validator unavailable");
-            }
-            long deadline = System.nanoTime() + Duration.ofMillis(VALIDATION_TIMEOUT_MS).toNanos();
-            try (var response = connection.getInputStream(); var assertion = new ByteArrayOutputStream()) {
-                var chunk = new byte[4096];
-                int count;
-                while ((count = response.read(chunk)) != -1) {
-                    if (System.nanoTime() >= deadline || assertion.size() + count > MAX_ASSERTION_BYTES) {
-                        throw new IOException("CAS validator response exceeded bounds");
-                    }
-                    assertion.write(chunk, 0, count);
-                }
-                return parseSubject(assertion.toByteArray());
-            }
-        } finally {
-            connection.disconnect();
-        }
-    }
-
-    static String parseSubject(byte[] xml) throws IOException, ParserConfigurationException, SAXException {
-        var factory = DocumentBuilderFactory.newDefaultNSInstance();
-        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        var builder = factory.newDocumentBuilder();
-        builder.setErrorHandler(new DefaultHandler());
-
-        var root = builder.parse(new ByteArrayInputStream(xml)).getDocumentElement();
-        if (!isCasElement(root, "serviceResponse")) {
-            throw new IOException("Invalid CAS assertion");
-        }
-        var success = singleCasChild(root, "authenticationSuccess");
-        if (success == null || singleCasChild(root, "authenticationFailure") != null) {
-            throw new IOException("CAS authentication failed");
-        }
-        var user = singleCasChild(success, "user");
-        String subject = user == null ? "" : user.getTextContent();
-        if (user == null || user.getElementsByTagName("*").getLength() != 0
-                || subject.isBlank() || !subject.equals(subject.strip()) || subject.length() > 256
-                || subject.chars().anyMatch(Character::isISOControl)) {
-            throw new IOException("Missing or invalid CAS subject");
-        }
-        return subject;
-    }
-
-    private static Element singleCasChild(Element parent, String name) throws IOException {
-        Element result = null;
-        for (var child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child instanceof Element element && isCasElement(element, name)) {
-                if (result != null) {
-                    throw new IOException("Duplicate CAS assertion element");
-                }
-                result = element;
-            }
-        }
-        return result;
-    }
-
-    private static boolean isCasElement(Element element, String name) {
-        return CAS_NAMESPACE.equals(element.getNamespaceURI()) && name.equals(element.getLocalName());
+        return ApiResponse.ok(Map.of("status", "COMPLETE", "session", sessions.issueForVerifiedCas(subjectRef)));
     }
 
     private String pseudonymize(String subject) throws GeneralSecurityException {
