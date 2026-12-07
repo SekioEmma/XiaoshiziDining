@@ -1,0 +1,4 @@
+floor_id,canteen_id,floor_number,name
+real_example_a_floor_a,real_example_a,1,合成样例一楼
+real_example_a_floor_b,real_example_a,2,合成样例二楼
+real_example_b_floor_a,real_example_b,1,合成样例一楼

@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -22,17 +23,21 @@ class FoodService {
     private static final int MAX_PAGE_SIZE = 50;
     private static final int MAX_OFFSET = 1_000_000;
     private static final TypeReference<List<String>> STRINGS = new TypeReference<>() {};
+    private static final String STALL_CODE = """
+            COALESCE(s.index_code, c.real_short_code || '-' || CAST(s.floor AS VARCHAR) || '-' ||
+                CASE WHEN s.window_number < 10 THEN '0' ELSE '' END || CAST(s.window_number AS VARCHAR))
+            """.strip();
     private static final String STALLS_SQL = """
-            SELECT s.id, s.canteen_id, s.floor, s.window_number, s.index_code, s.custom_name,
-                   c.campus, c.name, c.short_code, COALESCE(summary.review_count, 0) AS review_count,
-                   summary.average_rating,
+            SELECT s.id, s.canteen_id, s.floor, s.window_number, %s AS index_code, s.custom_name,
+                   c.campus, c.name, COALESCE(c.real_short_code, c.short_code) AS short_code,
+                   COALESCE(summary.review_count, 0) AS review_count, summary.average_rating,
                    (SELECT r.content FROM xsz_reviews r WHERE r.stall_id = s.id
                        ORDER BY r.created_at_ms DESC, r.id DESC LIMIT 1) AS latest_review_preview
             FROM xsz_stalls s JOIN xsz_canteens c ON c.id = s.canteen_id
             LEFT JOIN (SELECT stall_id, COUNT(*) AS review_count, AVG(CAST(rating AS DECIMAL(8, 4))) AS average_rating
                        FROM xsz_reviews GROUP BY stall_id) summary ON summary.stall_id = s.id
-            WHERE c.is_demo = ?
-            """;
+            WHERE c.is_demo = ? AND (c.is_demo OR s.floor_id IS NOT NULL)
+            """.formatted(STALL_CODE);
     private static final String LOCK_REVIEW_SQL = """
             SELECT r.author_id FROM xsz_reviews r
             WHERE r.id = ? AND EXISTS (SELECT 1 FROM xsz_stalls s JOIN xsz_canteens c ON c.id = s.canteen_id
@@ -49,12 +54,14 @@ class FoodService {
         this.demo = demo;
     }
 
-    Catalog catalog() {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Catalog catalog() {
         List<Canteen> canteens = database.query("""
-                SELECT id, campus, name, short_code, floor_count, aliases
-                FROM xsz_canteens WHERE is_demo = ? ORDER BY sort_order, id
+                SELECT id, campus, name, COALESCE(real_short_code, short_code) AS short_code, floor_count, aliases
+                FROM xsz_canteens WHERE is_demo = ? AND (is_demo OR real_short_code IS NOT NULL)
+                ORDER BY sort_order, id
                 """, (row, index) -> new Canteen(row.getString("id"), row.getString("campus"), row.getString("name"),
-                row.getString("short_code"), row.getInt("floor_count"), List.of(row.getString("aliases").split(","))), demo);
+                row.getString("short_code"), row.getInt("floor_count"), aliases(row.getString("aliases"))), demo);
         List<Stall> stalls = queryStalls(null, null, null, null, null, null);
         return new Catalog(canteens, stalls, demo, demo ? "demo-v1" : "official-v1");
     }
@@ -85,7 +92,7 @@ class FoodService {
         if (query != null && !query.isBlank()) {
             String term = query.strip().toLowerCase(Locale.ROOT);
             sql.append("""
-                    AND (POSITION(? IN LOWER(s.index_code)) > 0
+                    AND (POSITION(? IN LOWER(%s)) > 0
                         OR POSITION(? IN LOWER(COALESCE(s.custom_name, ''))) > 0
                         OR POSITION(? IN LOWER(c.name)) > 0
                         OR POSITION(? IN LOWER(c.aliases)) > 0
@@ -93,7 +100,7 @@ class FoodService {
                                    AND (POSITION(? IN LOWER(r.content)) > 0
                                        OR POSITION(? IN LOWER(r.recommended_dish)) > 0
                                        OR POSITION(? IN LOWER(r.tags_json)) > 0)))
-                    """);
+                    """.formatted(STALL_CODE));
             args.addAll(List.of(term, term, term, term, term, term, term));
         }
         sql.append(" ORDER BY c.sort_order, c.id, s.floor, s.window_number");
@@ -259,6 +266,10 @@ class FoodService {
         } catch (JsonProcessingException error) {
             throw new IllegalStateException("Cannot decode review tags");
         }
+    }
+
+    private static List<String> aliases(String value) {
+        return value.isEmpty() ? List.of() : List.of(value.split(","));
     }
 
     private static String strip(String value) {
