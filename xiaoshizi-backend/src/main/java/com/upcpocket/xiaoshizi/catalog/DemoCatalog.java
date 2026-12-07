@@ -1,9 +1,7 @@
-package com.upcpocket.xiaoshizi;
-
+package com.upcpocket.xiaoshizi.catalog;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,17 +18,17 @@ class DemoCatalog implements ApplicationRunner {
             new Canteen("gzk_zsw", "GUZHENKOU", "珠山湾餐厅", "ZSW", 3, "珠山湾,珠山,zsw"));
 
     private final JdbcTemplate database;
-    private final boolean enabled;
+    private final CatalogMode mode;
 
-    DemoCatalog(JdbcTemplate database, @Value("${xiaoshizi.demo-catalog:true}") boolean enabled) {
+    DemoCatalog(JdbcTemplate database, CatalogMode mode) {
         this.database = database;
-        this.enabled = enabled;
+        this.mode = mode;
     }
 
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
-        if (!enabled || Boolean.TRUE.equals(database.queryForObject(
+        if (!mode.demo() || Boolean.TRUE.equals(database.queryForObject(
                 "SELECT EXISTS(SELECT 1 FROM xsz_canteens WHERE is_demo = TRUE)", Boolean.class))) {
             return;
         }

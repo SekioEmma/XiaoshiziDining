@@ -1,10 +1,10 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.catalog;
 
-import com.upcpocket.xiaoshizi.CatalogCsv.Batch;
-import com.upcpocket.xiaoshizi.CatalogCsv.Canteen;
-import com.upcpocket.xiaoshizi.CatalogCsv.Floor;
-import com.upcpocket.xiaoshizi.CatalogCsv.Row;
-import com.upcpocket.xiaoshizi.CatalogCsv.Stall;
+import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Batch;
+import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Canteen;
+import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Floor;
+import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Row;
+import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Stall;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashMap;

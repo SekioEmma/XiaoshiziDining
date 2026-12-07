@@ -1,5 +1,6 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.identity;
 
+import com.upcpocket.xiaoshizi.api.ApiException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -22,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class AuthService {
+class AuthService implements DiningIdentity, SchoolSessionIssuer {
     private static final Pattern USERNAME = Pattern.compile("[a-z0-9_]{3,24}");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
     private static final Pattern SCHOOL_SUBJECT_HASH = Pattern.compile("[a-f0-9]{64}");
@@ -89,8 +90,9 @@ public class AuthService {
     }
 
     /** Only the verified CAS exchange calls this method with an already keyed subject hash. */
+    @Override
     @Transactional
-    public Map<String, Object> loginStudent(String verifiedSchoolSubject) {
+    public Map<String, Object> issueForVerifiedCas(String verifiedSchoolSubject) {
         if (!SCHOOL_SUBJECT_HASH.matcher(verifiedSchoolSubject).matches()) {
             throw new IllegalArgumentException("Invalid internal school subject");
         }
@@ -172,8 +174,10 @@ public class AuthService {
         }
     }
 
-    Session optional(String authorization) {
-        return authorization == null ? null : require(authorization);
+    @Override
+    public Actor requireActor(String authorization) {
+        Session session = require(authorization);
+        return new Actor(session.userId(), session.nickname());
     }
 
     Session require(String authorization) {

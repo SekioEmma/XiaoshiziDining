@@ -1,15 +1,16 @@
-package com.upcpocket.xiaoshizi;
+package com.upcpocket.xiaoshizi.catalog;
 
+import com.upcpocket.xiaoshizi.XiaoshiziApplication;
 import java.io.PrintStream;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
-final class CatalogImportCommand {
+public final class CatalogImportCommand {
     private CatalogImportCommand() {}
 
-    static int run(String[] args, PrintStream out, PrintStream err) {
+    public static int run(String[] args, PrintStream out, PrintStream err) {
         if (args.length != 3 || !(args[1].equals("--dry-run") || args[1].equals("--apply"))) {
             err.println("用法：java -jar <jar> catalog-import (--dry-run | --apply) <CSV目录>");
             return 2;
@@ -26,7 +27,7 @@ final class CatalogImportCommand {
         boolean preview = dryRun || !batch.errors().isEmpty();
         try (var context = new SpringApplicationBuilder(XiaoshiziApplication.class)
                 .web(WebApplicationType.NONE).registerShutdownHook(false)
-                .run("--xiaoshizi.demo-catalog=false", "--xiaoshizi.cas.enabled=false",
+                .run("--spring.main.web-application-type=none", "--xiaoshizi.demo-catalog=false", "--xiaoshizi.cas.enabled=false",
                         "--spring.flyway.enabled=" + !preview, "--spring.main.banner-mode=off")) {
             var service = context.getBean(CatalogImport.class);
             var report = preview ? service.preview(batch) : service.apply(batch);

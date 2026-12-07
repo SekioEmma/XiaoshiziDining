@@ -1,5 +1,6 @@
 package com.upcpocket.xiaoshizi;
 
+import com.upcpocket.xiaoshizi.catalog.CatalogImportCommand;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 

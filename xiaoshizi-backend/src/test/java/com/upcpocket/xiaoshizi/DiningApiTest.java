@@ -4,7 +4,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,7 +23,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:xsz-acceptance;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",
-        "xiaoshizi.cas.enabled=false",
         "xiaoshizi.demo-catalog=true",
         "xiaoshizi.local-registration=true"
 })
@@ -104,6 +105,33 @@ class DiningApiTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get(API + "/users/me").header(HttpHeaders.AUTHORIZATION, bearer(first)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void preservesPublicApiContractAndUsesOneServerRequestIdForSuccessAndFailure() throws Exception {
+        var catalog = mvc.perform(get(API + "/food/catalog").header("X-Request-Id", "external-id"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.data.demo").value(true))
+                .andExpect(jsonPath("$.data.stalls.length()").value(210))
+                .andReturn().getResponse();
+        assertThat(catalog.getHeader("X-Request-Id")).isNotEqualTo("external-id")
+                .isEqualTo(json.readTree(catalog.getContentAsByteArray()).path("requestId").asText());
+
+        var unauthorized = mvc.perform(get(REVIEWS).header(HttpHeaders.AUTHORIZATION, "Bearer not-a-dining-session"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"))
+                .andReturn().getResponse();
+        assertThat(unauthorized.getHeader("X-Request-Id")).isNotEqualTo(catalog.getHeader("X-Request-Id"))
+                .isEqualTo(json.readTree(unauthorized.getContentAsByteArray()).path("requestId").asText());
+    }
+
+    @Test
+    void disabledCasPreservesTheExistingResponseWithoutContactingAnyProvider() throws Exception {
+        mvc.perform(post(API + "/auth/cas/start").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("challenge", "a".repeat(43)))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("CAS_DISABLED"));
     }
 
     private JsonNode register(String username) throws Exception {
