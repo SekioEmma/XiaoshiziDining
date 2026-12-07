@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="xiaoshizi_app_name">小石子食堂</string>
+    <style name="Theme.Xiaoshizi" parent="android:style/Theme.Material.Light.NoActionBar" />
+</resources>

@@ -1,0 +1,25 @@
+server:
+  address: ${XSZ_BIND_ADDRESS:127.0.0.1}
+  port: ${XSZ_PORT:8081}
+  tomcat:
+    accesslog:
+      enabled: false
+spring:
+  datasource:
+    url: ${XSZ_DATABASE_URL:jdbc:h2:file:./data/xiaoshizi;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;WRITE_DELAY=0}
+    username: ${XSZ_DATABASE_USER:sa}
+    password: ${XSZ_DATABASE_PASSWORD:}
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+  mvc:
+    log-request-details: false
+xiaoshizi:
+  demo-catalog: ${XSZ_DEMO_CATALOG:true}
+  local-registration: ${XSZ_LOCAL_REGISTRATION:true}
+  cas:
+    enabled: ${XSZ_CAS_ENABLED:false}
+    login-url: ${XSZ_CAS_LOGIN_URL:}
+    validator-url: ${XSZ_CAS_VALIDATOR_URL:}
+    service-url: ${XSZ_CAS_SERVICE_URL:}
+    subject-key-base64: ${XSZ_CAS_SUBJECT_KEY_BASE64:}
