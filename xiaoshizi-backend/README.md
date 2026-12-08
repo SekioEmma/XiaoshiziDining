@@ -78,7 +78,8 @@ PowerShell 对应构建命令为 `.\xiaoshizi-backend\gradlew.bat -p xiaoshizi-b
 
 - dry-run 输出 `ADD`、`UPDATE`、`ERROR`、CSV 记录号（表头为第 1 条）和汇总。它不运行 Flyway、不播种演示目录、不写目录；默认 H2 驱动可能在首次连接时创建空库文件。
 - `--apply` 启动时执行待应用的 Flyway 迁移，再串行复核并以单个事务写目录。迁移不属于目录写入事务；拒绝的批次不会部分写入目录。两种模式都不启动 HTTP、不会访问 CAS。退出码：`0` 成功、`2` 用法或 CSV 校验错误、`1` 数据库或运行错误。
-- 新增 Flyway V2 保存稳定楼层引用，V1 不动。演示窗口保留原 ID；真实窗口始终以 `real_` 开头，评价数据不互相归并。关闭演示后，`demo:false`、空的 `canteens/stalls` 和空分页都是正常结果。导入后用 `catalog` 检查数量、`stalls` 筛选窗口、窗口评价接口核查评分是否仍在原 ID 下。
+- Flyway V2 新增稳定楼层引用。旧版真实食堂及窗口继续通过原 ID、简称、楼层与索引码展示和检索，原评价照常读取。演示窗口只在演示模式显示。新导入的 ID 以 `real_` 开头；关闭演示后，正式库没有旧数据和已导入数据时返回 `demo:false`、空目录和空分页。
+- 导入遇到旧目录保留的 ID、简称或索引码时，会给出冲突的 CSV 行和既有记录，拒绝整批写入。演示和真实目录可使用相同简称及索引码，ID 保持独立。若后勤台账包含已经有点评的旧窗口，先保留旧 ID 和评价，待人工核对后制定迁移映射。导入后用 `catalog` 检查数量、`stalls` 筛选窗口、窗口评价接口核查评分是否仍在原 ID 下。
 
 ## 接口一览
 
@@ -100,6 +101,6 @@ PowerShell 对应构建命令为 `.\xiaoshizi-backend\gradlew.bat -p xiaoshizi-b
 - 社区账号默认开放注册，密码只保存服务端哈希。以 `XSZ_LOCAL_REGISTRATION=false` 控制注册入口。访问及刷新令牌各自独立，服务端保存令牌摘要。
 - 学校账号需校方登记 HTTPS 回调，并确认 CAS 校验地址、服务器网络和可释放的稳定身份字段。学校页面完成密码及额外验证。后端验证一次性服务票据，以保密 HMAC key 派生校园主体引用，再签发食堂业务会话。两套账号分配各自用户 ID，同名不会自动合并。
 - 启用 CAS 时设置 Spring 配置 `xiaoshizi.cas.enabled`、`xiaoshizi.cas.login-url`、`xiaoshizi.cas.validator-url`、`xiaoshizi.cas.service-url` 及 `xiaoshizi.cas.subject-key-base64`。对应环境变量是 `XSZ_CAS_ENABLED`、`XSZ_CAS_LOGIN_URL`、`XSZ_CAS_VALIDATOR_URL`、`XSZ_CAS_SERVICE_URL`、`XSZ_CAS_SUBJECT_KEY_BASE64`。回调为 `GET /api/xiaoshizi/v1/auth/cas/callback`，校方服务登记需允许该 HTTPS 回调携带一次性 `state` 参数。服务票据用于服务器校验，安卓端使用 `POST /auth/cas/start` 发起浏览器登录及 `POST /auth/cas/exchange` 兑换应用会话。学校登录默认关闭。部署时保持回调查询参数和请求正文脱离访问日志。当前待认证状态保存在单个进程中，代理需要把一次流程的请求交给同一实例。
-- 校内试点使用 HTTPS 网关及独立数据库，可通过 `XSZ_DATABASE_URL`、`XSZ_DATABASE_USER`、`XSZ_DATABASE_PASSWORD` 配置 PostgreSQL。配置密钥从部署环境安全注入。使用真实目录时通过 `XSZ_DEMO_CATALOG=false` 禁用演示种子并只展示已导入目录；同库旧演示数据仍保留但在真实模式不可见。
+- 校内试点使用 HTTPS 网关及独立数据库，可通过 `XSZ_DATABASE_URL`、`XSZ_DATABASE_USER`、`XSZ_DATABASE_PASSWORD` 配置 PostgreSQL。配置密钥从部署环境安全注入。使用真实目录时通过 `XSZ_DEMO_CATALOG=false` 禁用演示种子并展示已有的真实目录；同库旧演示数据仍保留但在真实模式不可见。
 
 协议和部署依据见 [Apereo CAS 规范](https://apereo.github.io/cas/development/protocol/CAS-Protocol-Specification.html)、[校方 HTTPS 通知](https://nic.upc.edu.cn/2026/0626/c7405a495987/pagem.htm)和 [UPC Pocket 账号边界](https://github.com/Infinitemoonx/UPCPocketx/blob/e0c4a35684f035be829832ef14d65882a56e05f8/docs/adr/002-account-generation-and-business-sessions.md)。
