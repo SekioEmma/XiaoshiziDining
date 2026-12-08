@@ -30,7 +30,7 @@ class FoodCatalog {
             FROM xsz_stalls s JOIN xsz_canteens c ON c.id = s.canteen_id
             LEFT JOIN (SELECT stall_id, COUNT(*) AS review_count, AVG(CAST(rating AS DECIMAL(8, 4))) AS average_rating
                        FROM xsz_reviews GROUP BY stall_id) summary ON summary.stall_id = s.id
-            WHERE c.is_demo = ? AND (c.is_demo OR s.floor_id IS NOT NULL)
+            WHERE c.is_demo = ?
             """.formatted(STALL_CODE);
     private final JdbcTemplate database;
     private final CatalogMode mode;
@@ -44,7 +44,7 @@ class FoodCatalog {
     public Catalog catalog() {
         List<Canteen> canteens = database.query("""
                 SELECT id, campus, name, COALESCE(real_short_code, short_code) AS short_code, floor_count, aliases
-                FROM xsz_canteens WHERE is_demo = ? AND (is_demo OR real_short_code IS NOT NULL)
+                FROM xsz_canteens WHERE is_demo = ?
                 ORDER BY sort_order, id
                 """, (row, index) -> new Canteen(row.getString("id"), row.getString("campus"), row.getString("name"),
                 row.getString("short_code"), row.getInt("floor_count"), aliases(row.getString("aliases"))), mode.demo());

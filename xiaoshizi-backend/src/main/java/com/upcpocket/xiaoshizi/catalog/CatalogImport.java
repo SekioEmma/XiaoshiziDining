@@ -7,9 +7,11 @@ import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Row;
 import com.upcpocket.xiaoshizi.catalog.CatalogCsv.Stall;
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -40,17 +42,16 @@ class CatalogImport {
     }
 
     private Report run(Batch batch, boolean write) {
-        boolean migrated = write || Objects.requireNonNull(db.queryForObject("""
-                SELECT COUNT(*) FROM information_schema.tables
-                WHERE table_schema = CURRENT_SCHEMA AND LOWER(table_name) = 'xsz_catalog_import_lock'
-                """, Integer.class)) != 0;
+        boolean migrated = write || hasTable("xsz_catalog_import_lock");
         State old = migrated ? load() : new State(Map.of(), Map.of(), Map.of());
+        ReservedCatalog reserved = migrated || hasTable("xsz_canteens") ? loadReserved(migrated)
+                : new ReservedCatalog(List.of(), List.of());
         State merged = new State(merge(old.canteens(), batch.canteens(), Canteen::id),
                 merge(old.floors(), batch.floors(), Floor::id), merge(old.stalls(), batch.stalls(), Stall::id));
 
         var errors = new ArrayList<>(batch.errors());
         var invalid = new HashSet<String>();
-        validate(batch, old, merged, errors, invalid);
+        validate(batch, old, merged, reserved, errors, invalid);
 
         var changes = new ArrayList<Change>();
         int unchanged = describe(batch.canteens(), old.canteens(), Canteen::id, invalid, changes)
@@ -60,6 +61,29 @@ class CatalogImport {
             save(batch, old, merged);
         }
         return new Report(changes, errors, unchanged);
+    }
+
+    private boolean hasTable(String tableName) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM information_schema.tables
+                               WHERE table_schema = CURRENT_SCHEMA AND LOWER(table_name) = ?)
+                """, Boolean.class, tableName));
+    }
+
+    private ReservedCatalog loadReserved(boolean migrated) {
+        // The dry-run leaves a V1 database at V1, so only reference V2 columns when present.
+        String canteenFilter = migrated ? " WHERE is_demo OR real_short_code IS NULL" : "";
+        String stallFilter = migrated ? " WHERE c.is_demo OR s.floor_id IS NULL" : "";
+        var canteens = db.query("""
+                SELECT id, short_code, is_demo FROM xsz_canteens
+                """ + canteenFilter + " ORDER BY id",
+                (r, i) -> new Reservation(r.getString(1), r.getString(2), r.getBoolean(3)));
+        var stalls = db.query("""
+                SELECT s.id, s.index_code, c.is_demo
+                FROM xsz_stalls s JOIN xsz_canteens c ON c.id = s.canteen_id
+                """ + stallFilter + " ORDER BY s.id",
+                (r, i) -> new Reservation(r.getString(1), r.getString(2), r.getBoolean(3)));
+        return new ReservedCatalog(canteens, stalls);
     }
 
     private State load() {
@@ -78,20 +102,41 @@ class CatalogImport {
         return new State(index(canteens, Canteen::id), index(floors, Floor::id), index(stalls, Stall::id));
     }
 
-    private static void validate(Batch batch, State old, State merged, List<String> errors,
-                                 Set<String> invalid) {
+    private static void validate(Batch batch, State old, State merged, ReservedCatalog reserved,
+                                 List<String> errors, Set<String> invalid) {
         // Keep current assignments reserved for this transaction. No two rows may claim a code or
         // address, including an address or code vacated by a different row in the same batch.
         var codes = new HashMap<String, String>();
         old.canteens().values().forEach(c -> codes.put(c.code(), c.id()));
         var addresses = new HashMap<Position, String>();
         old.stalls().values().forEach(s -> addresses.put(new Position(s.floor(), s.number()), s.id()));
+        var reservedCanteens = index(reserved.canteens(), Reservation::id);
+        var reservedStalls = index(reserved.stalls(), Reservation::id);
+        var reservedCanteenCodes = officialCodes(reserved.canteens());
+        var reservedStallCodes = officialCodes(reserved.stalls());
         var floorNumbers = new HashMap<Position, String>();
         old.floors().values().forEach(f -> floorNumbers.put(new Position(f.canteen(), f.number()), f.id()));
         var incomingCanteens = index(batch.canteens(), r -> r.value().id());
 
         for (var row : batch.canteens()) {
             var c = row.value();
+            if (reservedCanteens.containsKey(c.id())) {
+                issue(row, "食堂 ID 已由旧目录或演示目录保留：" + c.id(), errors, invalid);
+            }
+            Canteen previous = old.canteens().get(c.id());
+            if (previous == null || !previous.code().equals(c.code())) {
+                checkReservedCode(reservedCanteenCodes, c.code(), row, "食堂简称", errors, invalid);
+            }
+            if (previous != null && !previous.code().equals(c.code())) {
+                for (Stall stall : merged.stalls().values().stream().filter(s -> s.canteen().equals(c.id()))
+                        .sorted(Comparator.comparing(Stall::id)).toList()) {
+                    Floor floor = merged.floors().get(stall.floor());
+                    if (floor != null && floor.canteen().equals(c.id())) {
+                        checkReservedCode(reservedStallCodes, windowCode(c, floor, stall), row,
+                                "窗口 " + stall.id() + " 的索引码", errors, invalid);
+                    }
+                }
+            }
             claim(codes, c.code(), row, c.id(), "食堂简称已占用", errors, invalid);
             if (merged.floorCount(c.id()) == 0) {
                 issue(row, "食堂至少须有一个楼层", errors, invalid);
@@ -103,9 +148,7 @@ class CatalogImport {
             if (previous != null && (!previous.canteen().equals(f.canteen()) || previous.number() != f.number())) {
                 issue(row, "已有楼层 ID 不可换食堂或层号；可改楼层名称", errors, invalid);
             }
-            if (!merged.canteens().containsKey(f.canteen())) {
-                issue(row, "未知上级食堂：" + f.canteen(), errors, invalid);
-            }
+            validateCanteenReference(row, f.canteen(), merged, reservedCanteens, errors, invalid);
             claim(floorNumbers, new Position(f.canteen(), f.number()), row, f.id(),
                     "该食堂层号已占用", errors, invalid);
         }
@@ -131,16 +174,56 @@ class CatalogImport {
         }
         for (var row : batch.stalls()) {
             var s = row.value();
-            Floor floor = merged.floors().get(s.floor());
-            if (!merged.canteens().containsKey(s.canteen())) {
-                issue(row, "未知上级食堂：" + s.canteen(), errors, invalid);
+            if (reservedStalls.containsKey(s.id())) {
+                issue(row, "窗口 ID 已由旧目录或演示目录保留：" + s.id(), errors, invalid);
             }
+            validateCanteenReference(row, s.canteen(), merged, reservedCanteens, errors, invalid);
+            Floor floor = merged.floors().get(s.floor());
             if (floor == null || !floor.canteen().equals(s.canteen())) {
                 issue(row, "楼层不存在或不属于该食堂：" + s.floor(), errors, invalid);
+            } else if (merged.canteens().containsKey(s.canteen())) {
+                Stall previous = old.stalls().get(s.id());
+                if (previous == null || !previous.floor().equals(s.floor()) || previous.number() != s.number()) {
+                    String code = windowCode(merged.canteens().get(s.canteen()), floor, s);
+                    checkReservedCode(reservedStallCodes, code, row, "窗口索引码", errors, invalid);
+                }
             }
             claim(addresses, new Position(s.floor(), s.number()), row, s.id(),
                     "同一楼层的窗口编号已占用", errors, invalid);
         }
+    }
+
+    private static void validateCanteenReference(Row<?> row, String id, State state,
+                                                 Map<String, Reservation> reserved, List<String> errors,
+                                                 Set<String> invalid) {
+        if (reserved.containsKey(id)) {
+            issue(row, "上级食堂 ID 由旧目录或演示目录保留，不能通过 CSV 修改：" + id, errors, invalid);
+        } else if (!state.canteens().containsKey(id)) {
+            issue(row, "未知上级食堂：" + id, errors, invalid);
+        }
+    }
+
+    private static Map<String, String> officialCodes(List<Reservation> reservations) {
+        // V2 deliberately gives demo and official codes separate namespaces.
+        var codes = new HashMap<String, String>();
+        for (Reservation reservation : reservations) {
+            if (!reservation.demo() && reservation.code() != null) {
+                codes.putIfAbsent(reservation.code().toUpperCase(Locale.ROOT), reservation.id());
+            }
+        }
+        return codes;
+    }
+
+    private static void checkReservedCode(Map<String, String> codes, String code, Row<?> row, String label,
+                                          List<String> errors, Set<String> invalid) {
+        String owner = codes.get(code);
+        if (owner != null) {
+            issue(row, label + " " + code + " 已由旧目录保留（" + owner + "）", errors, invalid);
+        }
+    }
+
+    private static String windowCode(Canteen canteen, Floor floor, Stall stall) {
+        return canteen.code() + "-" + floor.number() + "-" + (stall.number() < 10 ? "0" : "") + stall.number();
     }
 
     private void save(Batch batch, State old, State merged) {
@@ -248,6 +331,8 @@ class CatalogImport {
     }
 
     private record Position(String parent, int number) {}
+    private record Reservation(String id, String code, boolean demo) {}
+    private record ReservedCatalog(List<Reservation> canteens, List<Reservation> stalls) {}
     private record State(Map<String, Canteen> canteens, Map<String, Floor> floors, Map<String, Stall> stalls) {
         int floorCount(String canteen) {
             return floors.values().stream().filter(f -> f.canteen().equals(canteen))

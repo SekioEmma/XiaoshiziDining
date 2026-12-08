@@ -40,7 +40,7 @@ def main(tmp):
                XSZ_DATABASE_URL="jdbc:h2:file:" + str(tmp / "db")
                                 + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;WRITE_DELAY=0")
     # Prevent external Spring configuration from overriding the disposable DB or loopback server.
-    env = {k: v for k, v in env.items() if not k.startswith("SPRING_") and k not in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")}
+    env = {k: v for k, v in env.items() if not k.startswith("SPRING_") and k not in ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")}
     java = ["java", "-jar", str(JAR)]
     base = "http://127.0.0.1:" + port + "/api/xiaoshizi/v1"
 
